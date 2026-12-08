@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#060912" />
+  <title>SpeedTest · HTTP 网络测速</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236366f1'/%3E%3Cpath d='M18 5 9 18h6l-1 9 9-13h-6l1-9z' fill='white'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <span class="glow glow-a"></span>
+    <span class="glow glow-b"></span>
+  </div>
+
+  <main class="app">
+    <header class="header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5Z" fill="currentColor" /></svg>
+        </span>
+        <div class="brand-text">
+          <h1>SpeedTest</h1>
+          <p>HTTP 网络测速</p>
+        </div>
+      </div>
+      <div class="server-pill" title="当前测速服务器">
+        <span class="server-dot" aria-hidden="true"></span>
+        <span id="serverHost">--</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="gauge-wrap">
+        <svg class="gauge" viewBox="0 0 300 280" aria-hidden="true">
+          <defs>
+            <linearGradient id="gaugeGradient" x1="20%" y1="100%" x2="80%" y2="0%">
+              <stop offset="0%" stop-color="#22d3ee" />
+              <stop offset="55%" stop-color="#6366f1" />
+              <stop offset="100%" stop-color="#c084fc" />
+            </linearGradient>
+            <filter id="gaugeGlow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="4" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          <circle class="gauge-track" cx="150" cy="150" r="110" transform="rotate(135 150 150)" stroke-dasharray="518.363 691.15" />
+          <circle id="gaugeProgress" class="gauge-progress" cx="150" cy="150" r="110" transform="rotate(135 150 150)" stroke-dasharray="0 691.15" />
+          <g id="gaugeTicks" class="gauge-ticks"></g>
+          <circle id="gaugeHead" class="gauge-head" cx="72.2" cy="227.8" r="7" />
+        </svg>
+        <div class="gauge-readout">
+          <div class="speed-line">
+            <span class="speed-value" id="speedValue">0.00</span>
+            <span class="speed-unit" id="speedUnit">Mbps</span>
+          </div>
+          <div class="phase" id="phaseLabel">准备就绪</div>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric" id="metricPing">
+          <span class="metric-label">延迟</span>
+          <span class="metric-value"><span id="pingValue">--</span><span class="metric-unit">ms</span></span>
+        </div>
+        <div class="metric" id="metricJitter">
+          <span class="metric-label">抖动</span>
+          <span class="metric-value"><span id="jitterValue">--</span><span class="metric-unit">ms</span></span>
+        </div>
+        <div class="metric" id="metricDownload">
+          <span class="metric-label">下行</span>
+          <span class="metric-value"><span id="downloadValue">--</span><span class="metric-unit" id="downloadUnit">Mbps</span></span>
+        </div>
+        <div class="metric" id="metricUpload">
+          <span class="metric-label">上行</span>
+          <span class="metric-value"><span id="uploadValue">--</span><span class="metric-unit" id="uploadUnit">Mbps</span></span>
+        </div>
+      </div>
+
+      <div class="progress" role="progressbar" aria-label="测速进度">
+        <div class="progress-bar" id="progressBar"></div>
+      </div>
+
+      <button class="start-btn" id="startBtn" type="button">
+        <span class="btn-icon" id="startBtnIcon">▶</span>
+        <span id="startBtnText">开始测速</span>
+      </button>
+
+      <p class="hint" id="resultHint">测试你的下行 / 上行带宽与网络延迟</p>
+    </section>
+
+    <footer class="footer">
+      <span>服务器 <strong id="footerHost">--</strong></span>
+      <span class="sep">·</span>
+      <span>结果为 HTTP 层实测带宽，仅供参考</span>
+    </footer>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

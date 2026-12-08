@@ -9,6 +9,10 @@
     phaseLabel: $('phaseLabel'),
     pingValue: $('pingValue'),
     jitterValue: $('jitterValue'),
+    pingRec: $('pingRec'),
+    jitterRec: $('jitterRec'),
+    pingStatus: $('pingStatus'),
+    jitterStatus: $('jitterStatus'),
     downloadValue: $('downloadValue'),
     downloadUnit: $('downloadUnit'),
     uploadValue: $('uploadValue'),
@@ -36,6 +40,12 @@
     uploadMs: 10000,
     warmupMs: 1500,
     measureMs: 8500,
+  };
+
+  // 延迟 / 抖动判定阈值（毫秒），面向国内 WAN 场景，可在此统一调整
+  const THRESHOLDS = {
+    ping: 50,
+    jitter: 10,
   };
 
   const GAUGE_MAX = 1000;
@@ -150,6 +160,19 @@
     });
   }
 
+  function renderThresholds() {
+    els.pingRec.textContent = `推荐 ≤ ${THRESHOLDS.ping} ms`;
+    els.jitterRec.textContent = `推荐 ≤ ${THRESHOLDS.jitter} ms`;
+  }
+
+  function applyThresholdStatus(metricEl, statusEl, value, threshold) {
+    const rounded = Math.round(value * 10) / 10;
+    const slow = rounded > threshold;
+    statusEl.textContent = slow ? '偏慢' : '正常';
+    statusEl.className = `metric-status ${slow ? 'slow' : 'normal'}`;
+    metricEl.classList.toggle('warn', slow);
+  }
+
   function resetResults() {
     els.pingValue.textContent = '--';
     els.jitterValue.textContent = '--';
@@ -157,8 +180,12 @@
     els.uploadValue.textContent = '--';
     els.downloadUnit.textContent = 'Mbps';
     els.uploadUnit.textContent = 'Mbps';
+    els.pingStatus.textContent = '';
+    els.pingStatus.className = 'metric-status';
+    els.jitterStatus.textContent = '';
+    els.jitterStatus.className = 'metric-status';
     [els.metricPing, els.metricJitter, els.metricDownload, els.metricUpload].forEach((metric) => {
-      metric.classList.remove('active', 'done');
+      metric.classList.remove('active', 'done', 'warn');
     });
     setProgress(0);
     setPhase('准备就绪');
@@ -377,8 +404,11 @@
       setProgress(0.02);
       const latency = await measureLatency(controller.signal);
       els.metricPing.classList.add('done');
+      els.metricJitter.classList.add('done');
       els.pingValue.textContent = latency.ping.toFixed(1);
       els.jitterValue.textContent = latency.jitter.toFixed(1);
+      applyThresholdStatus(els.metricPing, els.pingStatus, latency.ping, THRESHOLDS.ping);
+      applyThresholdStatus(els.metricJitter, els.jitterStatus, latency.jitter, THRESHOLDS.jitter);
       setProgress(0.1);
 
       if (controller.signal.aborted) throw abortError();
@@ -452,6 +482,7 @@
   els.serverHost.textContent = host;
   els.footerHost.textContent = host;
 
+  renderThresholds();
   renderTicks();
   updateGauge(0);
   requestAnimationFrame(animateGauge);

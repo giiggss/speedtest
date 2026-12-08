@@ -181,7 +181,7 @@
     for (let i = 0; i < TEST.pingCount; i += 1) {
       if (signal.aborted) throw abortError();
       const startedAt = performance.now();
-      const resp = await fetch(`/api/ping?r=${randomTag()}`, { cache: 'no-store', signal });
+      const resp = await fetch(`api/ping?r=${randomTag()}`, { cache: 'no-store', signal });
       if (!resp.ok) throw new Error('延迟请求失败');
       await resp.arrayBuffer();
       const rtt = performance.now() - startedAt;
@@ -207,7 +207,7 @@
       if (remaining < 400) break;
 
       try {
-        const resp = await fetch(`/api/download?duration=${remaining}&r=${randomTag()}`, {
+        const resp = await fetch(`api/download?duration=${remaining}&r=${randomTag()}`, {
           cache: 'no-store',
           signal,
         });
@@ -296,7 +296,7 @@
         currentXhr = xhr;
         let lastLoaded = 0;
 
-        xhr.open('POST', `/api/upload?r=${randomTag()}`);
+        xhr.open('POST', `api/upload?r=${randomTag()}`);
         xhr.setRequestHeader('Content-Type', 'application/octet-stream');
 
         xhr.upload.onprogress = (event) => {

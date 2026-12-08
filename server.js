@@ -44,6 +44,22 @@ function sendText(res, status, text) {
   res.end(text);
 }
 
+// 反向代理（如 Nginx / Nginx Proxy Manager）通过 X-Forwarded-Prefix 传递子路径前缀
+function normalizePrefix(header) {
+  if (!header || typeof header !== 'string') return '';
+
+  let value = header.split(',')[0].trim();
+  if (!value) return '';
+  if (!value.startsWith('/')) value = `/${value}`;
+  value = value.replace(/\/+$/, '');
+
+  if (!value || value === '/') return '';
+  if (value.includes('..')) return '';
+  if (!/^[A-Za-z0-9\-._~!$&'()*+,;=:@%/]*$/.test(value)) return '';
+
+  return value;
+}
+
 // 延迟测试：返回一个极小的响应，尽量只测量网络往返时间
 function handlePing(req, res) {
   sendJson(res, 200, { t: Date.now() });
@@ -119,10 +135,9 @@ function handleUpload(req, res) {
   });
 }
 
-function serveStatic(req, res, url) {
-  let pathname;
+function serveStatic(req, res, pathname, prefix) {
   try {
-    pathname = decodeURIComponent(url.pathname);
+    pathname = decodeURIComponent(pathname);
   } catch (err) {
     sendText(res, 400, 'Bad Request');
     return;
@@ -143,6 +158,32 @@ function serveStatic(req, res, url) {
     }
 
     const ext = path.extname(target).toLowerCase();
+
+    // 子路径部署时向 HTML 注入 <base>，让相对资源与 API 请求都带上外部前缀
+    if (ext === '.html' && prefix) {
+      fs.readFile(target, 'utf8', (readErr, html) => {
+        if (readErr) {
+          sendText(res, 404, 'Not Found');
+          return;
+        }
+
+        const safePrefix = prefix.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+        const body = html.replace(
+          '<head>',
+          () => `<head>\n    <base href="${safePrefix}/" />`
+        );
+
+        res.writeHead(200, {
+          'Content-Type': MIME_TYPES['.html'],
+          'Content-Length': Buffer.byteLength(body),
+          'Cache-Control': 'no-cache',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(req.method === 'HEAD' ? undefined : body);
+      });
+      return;
+    }
+
     res.writeHead(200, {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'Content-Length': stat.size,
@@ -170,33 +211,47 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && url.pathname === '/api/ping') {
+  const prefix = normalizePrefix(req.headers['x-forwarded-prefix']);
+  let pathname = url.pathname;
+
+  // 代理保留前缀时（proxy_pass 不带斜杠），在服务端剥掉前缀后正常路由
+  if (prefix) {
+    if (pathname === prefix) {
+      pathname = '/';
+    } else if (pathname.startsWith(`${prefix}/`)) {
+      pathname = pathname.slice(prefix.length);
+    }
+  }
+
+  if (req.method === 'GET' && pathname === '/api/ping') {
     handlePing(req, res);
     return;
   }
 
-  if (req.method === 'GET' && url.pathname === '/api/download') {
+  if (req.method === 'GET' && pathname === '/api/download') {
     handleDownload(req, res, url);
     return;
   }
 
-  if (req.method === 'POST' && url.pathname === '/api/upload') {
+  if (req.method === 'POST' && pathname === '/api/upload') {
     handleUpload(req, res);
     return;
   }
 
-  if (req.method === 'GET' && url.pathname === '/api/health') {
-    sendJson(res, 200, { ok: true, uptime: process.uptime() });
+  if (req.method === 'GET' && pathname === '/api/health') {
+    const health = { ok: true, uptime: process.uptime() };
+    if (prefix) health.basePath = prefix;
+    sendJson(res, 200, health);
     return;
   }
 
-  if (url.pathname.startsWith('/api/')) {
+  if (pathname.startsWith('/api/')) {
     sendJson(res, 404, { error: 'Not Found' });
     return;
   }
 
   if (req.method === 'GET' || req.method === 'HEAD') {
-    serveStatic(req, res, url);
+    serveStatic(req, res, pathname, prefix);
     return;
   }
 

@@ -32,6 +32,11 @@
     </header>
 
     <section class="card">
+      <div class="round-bar">
+        <div class="round-steps" id="roundSteps" aria-hidden="true"></div>
+        <span class="round-text" id="roundText"></span>
+      </div>
+
       <div class="gauge-wrap">
         <svg class="gauge" viewBox="0 0 300 280" aria-hidden="true">
           <defs>
@@ -92,7 +97,18 @@
         <span id="startBtnText">开始测速</span>
       </button>
 
-      <p class="hint" id="resultHint">测试你的下行 / 上行带宽与网络延迟</p>
+      <p class="hint" id="resultHint">共 3 轮测试 · 每轮含延迟 / 抖动 / 下行 / 上行</p>
+    </section>
+
+    <section class="summary-card" id="summaryCard" aria-labelledby="summaryTitle" hidden>
+      <div class="summary-head">
+        <div>
+          <h2 id="summaryTitle">测试汇总</h2>
+          <p id="summarySubtitle"></p>
+        </div>
+        <span class="summary-badge" id="summaryBadge"></span>
+      </div>
+      <div class="summary-table-wrap" id="summaryTableWrap"></div>
     </section>
 
     <section class="topology-card" aria-labelledby="topologyTitle">

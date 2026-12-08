@@ -31,6 +31,13 @@
     gaugeProgress: $('gaugeProgress'),
     gaugeHead: $('gaugeHead'),
     gaugeTicks: $('gaugeTicks'),
+    roundSteps: $('roundSteps'),
+    roundText: $('roundText'),
+    summaryCard: $('summaryCard'),
+    summaryTitle: $('summaryTitle'),
+    summarySubtitle: $('summarySubtitle'),
+    summaryBadge: $('summaryBadge'),
+    summaryTableWrap: $('summaryTableWrap'),
   };
 
   const TEST = {
@@ -48,6 +55,10 @@
     jitter: 10,
   };
 
+  // 连续测速轮数与轮间间隔，可在此统一调整
+  const ROUNDS = 3;
+  const ROUND_GAP_MS = 10 * 1000;
+
   const GAUGE_MAX = 1000;
   const RADIUS = 110;
   const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -58,6 +69,8 @@
     abort: null,
     displayed: 0,
     target: 0,
+    rounds: [],
+    roundSteps: [],
   };
 
   let uploadBlob = null;
@@ -165,34 +178,171 @@
     els.jitterRec.textContent = `推荐 ≤ ${THRESHOLDS.jitter} ms`;
   }
 
-  function applyThresholdStatus(metricEl, statusEl, value, threshold) {
+  function setStatusPill(statusEl, value, threshold) {
     const rounded = Math.round(value * 10) / 10;
     const slow = rounded > threshold;
     statusEl.textContent = slow ? '偏慢' : '正常';
     statusEl.className = `metric-status ${slow ? 'slow' : 'normal'}`;
+    return slow;
+  }
+
+  function applyThresholdStatus(metricEl, statusEl, value, threshold) {
+    const slow = setStatusPill(statusEl, value, threshold);
     metricEl.classList.toggle('warn', slow);
   }
 
-  function resetResults() {
+  function initRoundBar() {
+    els.roundSteps.innerHTML = '';
+    state.roundSteps = [];
+
+    for (let i = 1; i <= ROUNDS; i += 1) {
+      const step = document.createElement('span');
+      step.className = 'round-step';
+      step.textContent = String(i);
+      els.roundSteps.appendChild(step);
+      state.roundSteps.push(step);
+    }
+
+    els.roundText.textContent = `共 ${ROUNDS} 轮 · 每轮间隔 ${ROUND_GAP_MS / 1000} 秒`;
+  }
+
+  function updateRoundBar(current, mode) {
+    state.roundSteps.forEach((step, index) => {
+      const round = index + 1;
+      step.classList.toggle('done', round < current || (mode === 'complete' && round <= current));
+      step.classList.toggle('active', round === current && mode !== 'complete');
+    });
+
+    if (mode === 'running') {
+      els.roundText.textContent = `第 ${current} / ${ROUNDS} 轮 · 测试中`;
+    } else if (mode === 'waiting') {
+      els.roundText.textContent = `第 ${current} / ${ROUNDS} 轮 · 等待开始`;
+    } else if (mode === 'complete') {
+      els.roundText.textContent = `${ROUNDS} 轮测速完成`;
+    }
+  }
+
+  async function waitBetweenRounds(nextRound, signal) {
+    const deadline = performance.now() + ROUND_GAP_MS;
+    updateRoundBar(nextRound, 'waiting');
+
+    for (;;) {
+      if (signal.aborted) throw abortError();
+
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) break;
+
+      const seconds = Math.ceil(remaining / 1000);
+      els.roundText.textContent = `第 ${nextRound} / ${ROUNDS} 轮 · ${seconds} 秒后开始`;
+      setPhase(`休息中 · 下一轮 ${seconds}s`);
+      setProgress(remaining / ROUND_GAP_MS);
+      await sleep(200);
+    }
+
+    if (signal.aborted) throw abortError();
+    setProgress(0);
+  }
+
+  function renderSummary(results) {
+    if (!results.length) return;
+
+    const average = (key) =>
+      results.reduce((sum, result) => sum + result[key], 0) / results.length;
+
+    const rows = [
+      { label: '延迟 (ms)', key: 'ping', digits: 1, threshold: THRESHOLDS.ping },
+      { label: '抖动 (ms)', key: 'jitter', digits: 1, threshold: THRESHOLDS.jitter },
+      { label: '下行 (Mbps)', key: 'download', digits: 1 },
+      { label: '上行 (Mbps)', key: 'upload', digits: 1 },
+    ];
+
+    const table = document.createElement('table');
+    table.className = 'summary-table';
+
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    ['项目', ...results.map((_, index) => `第 ${index + 1} 次`), '平均'].forEach((label) => {
+      const th = document.createElement('th');
+      th.textContent = label;
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+
+    rows.forEach((row) => {
+      const tr = document.createElement('tr');
+
+      const labelCell = document.createElement('th');
+      labelCell.textContent = row.label;
+      tr.appendChild(labelCell);
+
+      results.forEach((result) => {
+        const td = document.createElement('td');
+        td.textContent = result[row.key].toFixed(row.digits);
+        tr.appendChild(td);
+      });
+
+      const avgCell = document.createElement('td');
+      avgCell.className = 'avg';
+      const avgValue = average(row.key);
+      avgCell.textContent = avgValue.toFixed(row.digits);
+
+      if (row.threshold !== undefined) {
+        const pill = document.createElement('span');
+        setStatusPill(pill, avgValue, row.threshold);
+        avgCell.appendChild(document.createTextNode(' '));
+        avgCell.appendChild(pill);
+      }
+
+      tr.appendChild(avgCell);
+      tbody.appendChild(tr);
+    });
+
+    table.appendChild(tbody);
+
+    els.summaryTableWrap.innerHTML = '';
+    els.summaryTableWrap.appendChild(table);
+    els.summaryCard.hidden = false;
+  }
+
+  function resetRoundDisplay() {
     els.pingValue.textContent = '--';
     els.jitterValue.textContent = '--';
     els.downloadValue.textContent = '--';
     els.uploadValue.textContent = '--';
     els.downloadUnit.textContent = 'Mbps';
     els.uploadUnit.textContent = 'Mbps';
-    els.pingStatus.textContent = '';
-    els.pingStatus.className = 'metric-status';
-    els.jitterStatus.textContent = '';
-    els.jitterStatus.className = 'metric-status';
+
+    [els.pingStatus, els.jitterStatus].forEach((statusEl) => {
+      statusEl.textContent = '';
+      statusEl.className = 'metric-status';
+    });
+
     [els.metricPing, els.metricJitter, els.metricDownload, els.metricUpload].forEach((metric) => {
       metric.classList.remove('active', 'done', 'warn');
     });
-    setProgress(0);
-    setPhase('准备就绪');
+
     state.target = 0;
+    setProgress(0);
+  }
+
+  function resetResults() {
+    resetRoundDisplay();
+    state.rounds = [];
     state.displayed = 0;
     updateGauge(0);
-    els.resultHint.textContent = '测试你的下行 / 上行带宽与网络延迟';
+    setPhase('准备就绪');
+    els.resultHint.textContent = `共 ${ROUNDS} 轮测试 · 每轮含延迟 / 抖动 / 下行 / 上行`;
+
+    els.summaryCard.hidden = true;
+    els.summaryTableWrap.innerHTML = '';
+    els.summaryTitle.textContent = `${ROUNDS} 轮测试汇总`;
+    els.summarySubtitle.textContent = `每轮间隔 ${ROUND_GAP_MS / 1000} 秒 · 平均值为 ${ROUNDS} 轮算术平均`;
+    els.summaryBadge.textContent = `${ROUNDS} 轮`;
+
+    initRoundBar();
   }
 
   function setRunning(running) {
@@ -397,53 +547,79 @@
     resetResults();
     setRunning(true);
 
-    let completed = false;
-
     try {
-      setPhase('正在测试延迟…');
-      setProgress(0.02);
-      const latency = await measureLatency(controller.signal);
-      els.metricPing.classList.add('done');
-      els.metricJitter.classList.add('done');
-      els.pingValue.textContent = latency.ping.toFixed(1);
-      els.jitterValue.textContent = latency.jitter.toFixed(1);
-      applyThresholdStatus(els.metricPing, els.pingStatus, latency.ping, THRESHOLDS.ping);
-      applyThresholdStatus(els.metricJitter, els.jitterStatus, latency.jitter, THRESHOLDS.jitter);
-      setProgress(0.1);
+      for (let round = 1; round <= ROUNDS; round += 1) {
+        if (controller.signal.aborted) throw abortError();
 
-      if (controller.signal.aborted) throw abortError();
+        resetRoundDisplay();
+        updateRoundBar(round, 'running');
+        setPhase(`第 ${round} 轮 · 正在测试延迟…`);
+        setProgress(0.02);
 
-      setPhase('正在测试下行带宽…');
-      els.metricDownload.classList.add('active');
-      const downloadMbps = await measureDownload(controller.signal, (mbps, ratio) => {
-        state.target = mbps;
-        setProgress(0.1 + 0.4 * ratio);
-      });
-      els.metricDownload.classList.remove('active');
-      els.metricDownload.classList.add('done');
-      setMetric(els.downloadValue, els.downloadUnit, downloadMbps);
-      state.target = downloadMbps;
-      setProgress(0.5);
+        const latency = await measureLatency(controller.signal);
+        els.metricPing.classList.add('done');
+        els.metricJitter.classList.add('done');
+        els.pingValue.textContent = latency.ping.toFixed(1);
+        els.jitterValue.textContent = latency.jitter.toFixed(1);
+        applyThresholdStatus(els.metricPing, els.pingStatus, latency.ping, THRESHOLDS.ping);
+        applyThresholdStatus(els.metricJitter, els.jitterStatus, latency.jitter, THRESHOLDS.jitter);
+        setProgress(0.1);
 
-      if (controller.signal.aborted) throw abortError();
+        if (controller.signal.aborted) throw abortError();
 
-      setPhase('正在测试上行带宽…');
-      els.metricUpload.classList.add('active');
-      const uploadMbps = await measureUpload(controller.signal, (mbps, ratio) => {
-        state.target = mbps;
-        setProgress(0.5 + 0.4 * ratio);
-      });
-      els.metricUpload.classList.remove('active');
-      els.metricUpload.classList.add('done');
-      setMetric(els.uploadValue, els.uploadUnit, uploadMbps);
-      state.target = uploadMbps;
-      setProgress(1);
+        setPhase(`第 ${round} 轮 · 正在测试下行带宽…`);
+        els.metricDownload.classList.add('active');
+        const downloadMbps = await measureDownload(controller.signal, (mbps, ratio) => {
+          state.target = mbps;
+          setProgress(0.1 + 0.4 * ratio);
+        });
+        els.metricDownload.classList.remove('active');
+        els.metricDownload.classList.add('done');
+        setMetric(els.downloadValue, els.downloadUnit, downloadMbps);
+        state.target = downloadMbps;
+        setProgress(0.5);
+
+        if (controller.signal.aborted) throw abortError();
+
+        setPhase(`第 ${round} 轮 · 正在测试上行带宽…`);
+        els.metricUpload.classList.add('active');
+        const uploadMbps = await measureUpload(controller.signal, (mbps, ratio) => {
+          state.target = mbps;
+          setProgress(0.5 + 0.4 * ratio);
+        });
+        els.metricUpload.classList.remove('active');
+        els.metricUpload.classList.add('done');
+        setMetric(els.uploadValue, els.uploadUnit, uploadMbps);
+        state.target = uploadMbps;
+        setProgress(1);
+
+        state.rounds.push({
+          ping: latency.ping,
+          jitter: latency.jitter,
+          download: downloadMbps,
+          upload: uploadMbps,
+        });
+
+        if (round < ROUNDS) {
+          await waitBetweenRounds(round + 1, controller.signal);
+        }
+      }
+
+      updateRoundBar(ROUNDS, 'complete');
       setPhase('测速完成');
-      completed = true;
+      setProgress(1);
+      renderSummary(state.rounds);
+
+      const average = (key) =>
+        state.rounds.reduce((sum, result) => sum + result[key], 0) / state.rounds.length;
+      const avgPing = average('ping');
+      const avgDownload = average('download');
+      const avgUpload = average('upload');
 
       els.resultHint.textContent =
-        `下行 ${downloadMbps.toFixed(1)} Mbps · 上行 ${uploadMbps.toFixed(1)} Mbps · ` +
-        `延迟 ${latency.ping.toFixed(1)} ms · 网络评价：${ratingFor(downloadMbps)}`;
+        `${ROUNDS} 轮完成 · 平均下行 ${avgDownload.toFixed(1)} Mbps · ` +
+        `平均上行 ${avgUpload.toFixed(1)} Mbps · 平均延迟 ${avgPing.toFixed(1)} ms · ` +
+        `网络评价：${ratingFor(avgDownload)}`;
     } catch (err) {
       if (controller.signal.aborted) {
         setPhase('已停止');
@@ -454,13 +630,12 @@
         els.resultHint.textContent = `测速失败：${err && err.message ? err.message : '网络异常'}`;
       }
     } finally {
-      if (!completed && !controller.signal.aborted) setPhase('测速中断');
       state.running = false;
       state.abort = null;
       els.startBtn.classList.remove('running');
       els.startBtnText.textContent = '重新测速';
       els.startBtnIcon.textContent = '▶';
-      [els.metricPing, els.metricDownload, els.metricUpload].forEach((metric) => {
+      [els.metricPing, els.metricJitter, els.metricDownload, els.metricUpload].forEach((metric) => {
         metric.classList.remove('active');
       });
     }
@@ -484,6 +659,6 @@
 
   renderThresholds();
   renderTicks();
-  updateGauge(0);
+  resetResults();
   requestAnimationFrame(animateGauge);
 })();
